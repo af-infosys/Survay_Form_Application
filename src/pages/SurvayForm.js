@@ -8,10 +8,46 @@ import WorkSpot from "../components/WorkSpot";
 import ImageUploadSlot from "../components/ImageUploadSlot.jsx";
 import Suggestions from "../components/OwnerSuggestions.jsx";
 
+const toYyyyMmDd = (val) => {
+  if (!val) return "";
+  let raw = val;
+  if (typeof raw === "string" && raw.trim().startsWith("{")) {
+    try {
+      const parsed = JSON.parse(raw);
+      raw = parsed?.time || parsed?.date || "";
+    } catch {
+      // keep raw
+    }
+  }
+  const str = String(raw || "").trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
+
+  const d = new Date(str);
+  if (isNaN(d.getTime())) return "";
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  const dd = String(d.getDate()).padStart(2, "0");
+  return `${yyyy}-${mm}-${dd}`;
+};
+
+const formatDisplayDate = (yyyyMmDd) => {
+  if (!yyyyMmDd || !/^\d{4}-\d{2}-\d{2}$/.test(yyyyMmDd)) return "—";
+  const [yyyy, mm, dd] = yyyyMmDd.split("-");
+  return `${dd}/${mm}/${yyyy}`;
+};
+
 // --- Constants for Local Storage Keys ---
 const FORM_DATA_KEY = "surveyFormData";
 const FLOORS_DATA_KEY = "surveyFloorsData";
 const LOCAL_STORAGE_KEY = "fieldVisibility";
+const FLOOR_OPTIONS = [
+  { value: "ગ્રાઉન્ડ ફ્લોર", label: "0 ગ્રાઉન્ડ ફ્લોર" },
+  { value: "પ્રથમ માળ", label: "1. પ્રથમ માળ" },
+  { value: "બીજો માળ", label: "2. બીજો માળ" },
+  { value: "ત્રીજો માળ", label: "3. ત્રીજો માળ" },
+  { value: "ચોથો માળ", label: "4. ચોથો માળ" },
+  { value: "પાંચમો માળ", label: "5. પાંચમો માળ" },
+];
 
 // --- Initial State Definition ---
 const initialFormData = (user) => ({
@@ -54,6 +90,191 @@ const initialFloorsState = [
     ],
   },
 ];
+
+function buildPropertyDescription(formData) {
+  const descriptionParts = [];
+
+  // ગણતરીઓને ગુજરાતી અંકોમાં રૂપાંતરિત કરવા માટેનું ફંક્શન
+  const convertToArabicToGujaratiNumerals = (number) => {
+    const arabicNumerals = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"];
+    const gujaratiNumerals = ["૦", "૧", "૨", "૩", "૪", "૫", "૬", "૭", "૮", "૯"];
+    let gujaratiNumber = String(number);
+    for (let i = 0; i < arabicNumerals.length; i++) {
+      gujaratiNumber = gujaratiNumber.replace(
+        new RegExp(arabicNumerals[i], "g"),
+        gujaratiNumerals[i],
+      );
+    }
+
+    return gujaratiNumber;
+  };
+
+  let isFaliyu = false;
+
+  // માળની વિગતોનું વર્ણન
+  if (formData.floors && formData.floors.length > 0) {
+    formData.floors.forEach((floor) => {
+      if (floor.floorType === "ફળિયું") {
+        isFaliyu = true;
+        return;
+      }
+
+      let floorPrefix = "";
+
+      if (floor.floorType && floor.floorType !== "ગ્રાઉન્ડ ફ્લોર") {
+        floorPrefix = `ઉપરના ${floor.floorType.replace(" માળ", " માળે")} - `;
+      }
+
+      const floorDescriptionParts = [];
+
+      // 2. રૂમની વિગતોનું વર્ણન
+      if (floor.roomDetails && floor.roomDetails.length > 0) {
+        floor.roomDetails.forEach((room) => {
+          const roomType = room.type; // પાકા / કાચા / પ્લોટ
+          const other = (room.description || "").trim();
+          const roomParts = [];
+
+          // Factory -> પ્લોટ પ્રકાર માટે અલગ સીધું વર્ણન
+          if (roomType === "પ્લોટ") {
+            const plotSubType =
+              room.roomHallShopGodown === "other"
+                ? other
+                : room.roomHallShopGodown;
+
+            if (plotSubType) {
+              roomParts.push(
+                `${plotSubType}${
+                  other && room.roomHallShopGodown !== "other"
+                    ? ` ${other}`
+                    : ""
+                }`.trim(),
+              );
+            }
+          } else {
+            const slabRoomsNum = Number(room.slabRooms || 0);
+            const tinRoomsNum = Number(room.tinRooms || 0);
+            const woodenRoomsNum = Number(room.woodenRooms || 0);
+            const tileRoomsNum = Number(room.tileRooms || 0);
+
+            if (slabRoomsNum > 0) {
+              roomParts.push(
+                `${roomType} સ્લેબવાળા ${
+                  room.roomHallShopGodown === "other"
+                    ? other
+                    : room.roomHallShopGodown
+                }-${convertToArabicToGujaratiNumerals(slabRoomsNum)}${
+                  other && room.roomHallShopGodown !== "other"
+                    ? ` ${other}`
+                    : ""
+                }`,
+              );
+            }
+
+            if (tinRoomsNum > 0) {
+              roomParts.push(
+                `${roomType} પતરાવાળી ${
+                  room.roomHallShopGodown === "other"
+                    ? other
+                    : room.roomHallShopGodown
+                }-${convertToArabicToGujaratiNumerals(tinRoomsNum)}${
+                  other && room.roomHallShopGodown !== "other"
+                    ? ` ${other}`
+                    : ""
+                }`,
+              );
+            }
+
+            if (woodenRoomsNum > 0) {
+              roomParts.push(
+                `${roomType} પીઢીયાવાળી ${
+                  room.roomHallShopGodown === "other"
+                    ? other
+                    : room.roomHallShopGodown
+                }-${convertToArabicToGujaratiNumerals(woodenRoomsNum)}${
+                  other && room.roomHallShopGodown !== "other"
+                    ? ` ${other}`
+                    : ""
+                }`,
+              );
+            }
+
+            if (tileRoomsNum > 0) {
+              roomParts.push(
+                `${roomType} નળિયાવાળી ${
+                  room.roomHallShopGodown === "other"
+                    ? other
+                    : room.roomHallShopGodown
+                }-${convertToArabicToGujaratiNumerals(tileRoomsNum)}${
+                  other && room.roomHallShopGodown !== "other"
+                    ? ` ${other}`
+                    : ""
+                }`,
+              );
+            }
+
+            if (
+              slabRoomsNum === 0 &&
+              tinRoomsNum === 0 &&
+              woodenRoomsNum === 0 &&
+              tileRoomsNum === 0 &&
+              (room.roomHallShopGodown || other)
+            ) {
+              roomParts.push(
+                `${roomType ? roomType : ""} ${
+                  room.roomHallShopGodown === "other"
+                    ? other
+                    : room.roomHallShopGodown
+                }${
+                  other && room.roomHallShopGodown !== "other"
+                    ? ` ${other}`
+                    : ""
+                }`.trim(),
+              );
+            }
+          }
+
+          if (roomParts.length > 0) {
+            floorDescriptionParts.push(roomParts.join(", "));
+          }
+        });
+      }
+
+      if (floorDescriptionParts.length > 0) {
+        descriptionParts.push(floorPrefix + floorDescriptionParts.join(", "));
+      }
+    });
+  }
+
+  // રસોડા, બાથરૂમ અને વરંડાની ગણતરી (વર્ણનના અંતે ઉમેરાશે)
+  const amenitiesParts = [];
+
+  if (isFaliyu) {
+    amenitiesParts.push(`ફળિયું`);
+  }
+
+  if (Number(formData.kitchenCount) > 0) {
+    amenitiesParts.push(
+      `રસોડું-${convertToArabicToGujaratiNumerals(formData.kitchenCount)}`,
+    );
+  }
+
+  if (Number(formData.bathroomCount) > 0) {
+    amenitiesParts.push(
+      `બાથરૂમ-${convertToArabicToGujaratiNumerals(formData.bathroomCount)}`,
+    );
+  }
+
+  if (Number(formData.verandaCount) > 0) {
+    amenitiesParts.push(
+      `ફરજો-${convertToArabicToGujaratiNumerals(formData.verandaCount)}`,
+    );
+  }
+
+  const finalDescription = descriptionParts.concat(amenitiesParts);
+
+  return finalDescription.join(", ");
+}
+
 // ----------------------------------------
 
 const SurvayForm = () => {
@@ -63,7 +284,19 @@ const SurvayForm = () => {
   const navigate = useNavigate();
 
   const [projectId, setProjectId] = useState(null);
+  const [gaamName, setGaamName] = useState("");
+  const [workSpot, setWorkSpot] = useState({
+    gaam: "",
+    taluka: "",
+    district: "",
+  });
   const [records, setRecords] = useState([]);
+
+  // Survey Completion Modal States
+  const [isCompleteModalOpen, setIsCompleteModalOpen] = useState(false);
+  const [completionDate, setCompletionDate] = useState("");
+  const [confirmChecked, setConfirmChecked] = useState(false);
+  const [completingSurvey, setCompletingSurvey] = useState(false);
 
   useEffect(() => {
     const fetchRecords = async () => {
@@ -82,6 +315,25 @@ const SurvayForm = () => {
             setProjectId(data?.work?._id);
             project = data?.work?._id;
 
+            // spot.gaam સેવ કરો (string અથવા object બંને હેન્ડલ થશે)
+            const rawSpot = data?.work?.spot;
+            const parsedSpot =
+              typeof rawSpot === "string"
+                ? (() => {
+                    try {
+                      return JSON.parse(rawSpot);
+                    } catch {
+                      return {};
+                    }
+                  })()
+                : rawSpot || {};
+            setGaamName(parsedSpot?.gaam || "");
+            setWorkSpot({
+              gaam: parsedSpot?.gaam || "",
+              taluka: parsedSpot?.taluka || "",
+              district: parsedSpot?.district || "",
+            });
+
             const response = await fetch(
               `${await apiPath()}/api/sheet?workId=${projectId || project}`,
             );
@@ -99,6 +351,84 @@ const SurvayForm = () => {
 
     fetchRecords();
   }, []);
+
+  // સરકારી મિલ્ક્ત માટે 27 પ્રી-સેટ સૂચનો (ખાલી જગ્યામાં spot.gaam ઓટો-ફિલ થશે)
+  const getSarkariMilkatSuggestions = (gaamName = "") => {
+    const gaam = String(gaamName || "").trim();
+    const withGaam = (prefix) =>
+      gaam ? `${prefix} ${gaam} - સરકારી` : `${prefix} - સરકારી`;
+
+    return [
+      "ટાંકી ચોરસ - સરકારી",
+      "ટાંકી ગોળ - સરકારી",
+      "ટાંકો ઉંચો ઓવર હેડ ટેન્ક - સરકારી",
+      "બોર પાણીનો - સરકારી",
+      "સેગ્રીગેશન કમ્પોસ્ટપીટ કચરા રૂમ - સરકારી",
+      "અવેડો - સરકારી",
+      "કોમ્યુનિટી હોલ - સરકારી",
+      "સ્નાનઘાટ - સરકારી",
+      withGaam("ગ્રામ પંચાયત કચેરી"),
+      "આંગણવાડી કોર્ડ નં. _ - સરકારી",
+      withGaam("પ્રાથમિક શાળા"),
+      withGaam("બસ સ્ટેન્ડ"),
+      "ક્વાર્ટર - સરકારી",
+      "દવાખાનું આરોગ્ય કેન્દ્ર (PHC) - સરકારી",
+      "બગીચો પંચવટી - સરકારી",
+      "ગોડાઉન - સરકારી",
+      "સંપ ભૂગર્ભ ટાંકો - સરકારી",
+      "કુવો - સરકારી",
+      "મશીનરી રૂમ - સરકારી",
+      "સ્ટેન્ડ પોસ્ટ ઓટા વાળા નળ - સરકારી",
+      withGaam("રેલવે સ્ટેશન"),
+      "ડંકી હેન્ડપમ્પ - સરકારી",
+      "કમ્પાઉન્ડ વોલ - સરકારી",
+      withGaam("પોલીસ સ્ટેશન"),
+      withGaam("રેસ્ટ હાઉસ / વિશ્રામ ગૃહ"),
+      "મૂત્રાલય યુરિનલ બ્લોક - સરકારી",
+      "શૌચાલય - સરકારી",
+    ];
+  };
+
+  const getDharmikSthalSuggestions = () => [
+    "મંદિર _, ધાર્મિક સ્થળ",
+    "મઢ _, ધાર્મિક સ્થળ",
+    "સ્મશાન _, ધાર્મિક સ્થળ",
+    "મઢુલી બજરંગ દાસબાપાની _, ધાર્મિક સ્થળ",
+    "આશ્રમ _, ધાર્મિક સ્થળ",
+    "દરગાહ _, ધાર્મિક સ્થળ",
+    "મસ્જિદ _, ધાર્મિક સ્થળ",
+    "ઈદગાહ મસ્જિદ _, ધાર્મિક સ્થળ",
+    "કબ્રસ્તાન _, ધાર્મિક સ્થળ",
+    "મદ્રેસા _, ધાર્મિક સ્થળ",
+    "દેરાસર _, ધાર્મિક સ્થળ",
+    "ગૌશાળા ટ્રસ્ટ ",
+    "ઉપાશ્રય _, ધાર્મિક સ્થળ",
+    "જિનાલય _, ધાર્મિક સ્થળ",
+  ];
+
+  const getLokfalaMilkatSuggestions = () => [
+    "ચબૂતરો _, લોકફાળા ગામની જાહેર મિલ્કત",
+    "ગેટ પ્રવેશદ્વાર _, લોકફાળા ગામની જાહેર મિલ્કત",
+    "પુતળુ સ્મારક પ્રતિમા _, લોકફાળા ગામની જાહેર મિલ્કત",
+    "સ્મારક, પ્રતિમા, મૂર્તિ, _, લોકફાળા ગામની જાહેર મિલ્કત",
+    "રાઉન્ડ બાંધકામ સર્કલ _, લોકફાળા ગામની જાહેર મિલ્કત",
+  ];
+
+  const FACTORY_CATEGORY_VALUES = [
+    "કારખાના - ઇન્ડસ્ટ્રીજ઼",
+    "કારખાના - ઇન્ડસ્ટ્રીજ",
+  ];
+
+  const FACTORY_PLOT_SUBTYPES = [
+    "પ્લોટ - ખાનગી",
+    "પ્લોટ ફરતી દિવાલ - ખાનગી",
+
+    "ખુલ્લી જગ્યા - ખાનગી",
+    "ખુલ્લો પ્લોટ - ખાનગી",
+
+    "ખુલ્લી જગ્યા ફરતી દિવાલ - ખાનગી",
+    "ખુલ્લો પ્લોટ ફરતી દિવાલ - ખાનગી",
+  ];
 
   // --- Utility to convert Gujarati to English Digits ---
   const convertGujaratiToEnglishDigits = (input) => {
@@ -203,6 +533,20 @@ const SurvayForm = () => {
     if (name === "houseCategory") {
       if (value.includes("પ્લોટ")) setFloors([]);
 
+      // Agar Factory ke alawa koi aur category select ho, toh room me "પ્લોટ" reset kar do
+      if (!FACTORY_CATEGORY_VALUES.includes(value)) {
+        setFloors((prevFloors) =>
+          prevFloors.map((floor) => ({
+            ...floor,
+            roomDetails: (floor.roomDetails || []).map((room) =>
+              room.type === "પ્લોટ"
+                ? { ...room, type: "", roomHallShopGodown: "" }
+                : room,
+            ),
+          })),
+        );
+      }
+
       if (value.includes("સરકારી સહાય આવાસ")) {
         setFormData((prevData) => ({
           ...prevData,
@@ -303,8 +647,35 @@ const SurvayForm = () => {
 
     setFloors((prevFloors) => {
       const newFloors = [...prevFloors];
+      const currentRoom = newFloors[floorIndex].roomDetails[roomIndex];
+
+      if (name === "type") {
+        if (processedValue === "પ્લોટ") {
+          newFloors[floorIndex].roomDetails[roomIndex] = {
+            ...currentRoom,
+            type: "પ્લોટ",
+            slabRooms: "",
+            tinRooms: "",
+            woodenRooms: "",
+            tileRooms: "",
+            roomHallShopGodown: "",
+          };
+        } else {
+          // Agar pehle પ્લોટ tha aur ab પાકા/કાચા kiya toh subtype reset karo
+          newFloors[floorIndex].roomDetails[roomIndex] = {
+            ...currentRoom,
+            type: processedValue,
+            roomHallShopGodown:
+              currentRoom.type === "પ્લોટ"
+                ? ""
+                : currentRoom.roomHallShopGodown,
+          };
+        }
+        return newFloors;
+      }
+
       newFloors[floorIndex].roomDetails[roomIndex] = {
-        ...newFloors[floorIndex].roomDetails[roomIndex],
+        ...currentRoom,
         [name]: processedValue,
       };
       return newFloors;
@@ -312,23 +683,49 @@ const SurvayForm = () => {
   };
 
   const addFloor = () => {
-    setFloors((prevFloors) => [
-      ...prevFloors,
-      {
-        floorType: `${prevFloors?.length === 0 ? "ગ્રાઉન્ડ ફ્લોર" : ""}`,
-        roomDetails: [
-          {
-            type: "",
-            roomHallShopGodown: "",
-            slabRooms: "",
-            tinRooms: "",
-            woodenRooms: "",
-            tileRooms: "",
-            description: "",
-          },
-        ],
-      },
-    ]);
+    setFloors((prevFloors) => {
+      const usedFloorTypes = prevFloors
+        .filter((f) => f.floorType && f.floorType !== "ફળિયું")
+        .map((f) => f.floorType);
+
+      const usedIndices = usedFloorTypes
+        .map((type) => FLOOR_OPTIONS.findIndex((opt) => opt.value === type))
+        .filter((idx) => idx !== -1);
+
+      let nextFloorType = "";
+      if (usedIndices.length === 0) {
+        nextFloorType = FLOOR_OPTIONS[0].value; // ગ્રાઉન્ડ ફ્લોર
+      } else {
+        const maxIdx = Math.max(...usedIndices);
+        const nextAfterMax = FLOOR_OPTIONS.slice(maxIdx + 1).find(
+          (opt) => !usedFloorTypes.includes(opt.value),
+        );
+        const firstUnused = FLOOR_OPTIONS.find(
+          (opt) => !usedFloorTypes.includes(opt.value),
+        );
+        nextFloorType = nextAfterMax?.value || firstUnused?.value || "";
+      }
+
+      if (!nextFloorType) return prevFloors;
+
+      return [
+        ...prevFloors,
+        {
+          floorType: nextFloorType,
+          roomDetails: [
+            {
+              type: "",
+              roomHallShopGodown: "",
+              slabRooms: "",
+              tinRooms: "",
+              woodenRooms: "",
+              tileRooms: "",
+              description: "",
+            },
+          ],
+        },
+      ];
+    });
   };
 
   const addRoomDetails = (floorIndex) => {
@@ -351,9 +748,22 @@ const SurvayForm = () => {
     const { value } = e.target;
     setFloors((prevFloors) => {
       const newFloors = [...prevFloors];
+      const currentFloor = newFloors[floorIndex];
+
+      // Ground Floor ke alawa kisi aur floor par "પ્લોટ" allowed nahi hai
+      const updatedRoomDetails =
+        value !== "ગ્રાઉન્ડ ફ્લોર"
+          ? (currentFloor.roomDetails || []).map((room) =>
+              room.type === "પ્લોટ"
+                ? { ...room, type: "", roomHallShopGodown: "" }
+                : room,
+            )
+          : currentFloor.roomDetails;
+
       newFloors[floorIndex] = {
-        ...newFloors[floorIndex],
+        ...currentFloor,
         floorType: value,
+        roomDetails: updatedRoomDetails,
       };
       return newFloors;
     });
@@ -679,10 +1089,391 @@ const SurvayForm = () => {
 
   const [showSuggestions, setShowSuggestions] = useState(false);
 
+  const categorySuggestionConfig =
+    formData.houseCategory === "સરકારી મિલ્ક્ત"
+      ? {
+          title: "સરકારી મિલ્ક્ત સૂચનો",
+          list: getSarkariMilkatSuggestions(gaamName),
+        }
+      : formData.houseCategory === "ધાર્મિક સ્થળ"
+        ? {
+            title: "ધાર્મિક સ્થળ સૂચનો",
+            list: getDharmikSthalSuggestions(),
+          }
+        : formData.houseCategory === "લોકફાળાની જાહેર મિલ્કત"
+          ? {
+              title: "લોકફાળાની જાહેર મિલ્કત સૂચનો",
+              list: getLokfalaMilkatSuggestions(),
+            }
+          : null;
+
+  const filteredCategorySuggestions = categorySuggestionConfig
+    ? categorySuggestionConfig.list.filter((item) => {
+        const q = String(formData.ownerName || "")
+          .trim()
+          .toLowerCase();
+        if (!q) return true;
+        return item.toLowerCase().includes(q);
+      })
+    : [];
+
+  const isFactoryCategory = FACTORY_CATEGORY_VALUES.includes(
+    formData.houseCategory,
+  );
+
+  const basePropertyDescription = buildPropertyDescription({
+    ...formData,
+    floors,
+  });
+
+  const livePropertyDescription = [
+    basePropertyDescription,
+    (formData.propertyNameOnRecord || "").trim(),
+  ]
+    .filter(Boolean)
+    .join(", ");
+
+  const allFloorsAdded = FLOOR_OPTIONS.every((opt) =>
+    floors.some((f) => f.floorType === opt.value),
+  );
+
+  // Records me se sabse pehli (b) aur sabse aakhri (c) property ki date nikalo
+  const { firstPropertyDate, lastPropertyDate } = (() => {
+    const validDates = (records || [])
+      .map((rec) => toYyyyMmDd(rec?.[17]) || toYyyyMmDd(rec?.[18]))
+      .filter(Boolean)
+      .sort(); // YYYY-MM-DD lexicographical sort = chronological sort
+
+    const today = toYyyyMmDd(new Date());
+    return {
+      firstPropertyDate: validDates[0] || today,
+      lastPropertyDate: validDates[validDates.length - 1] || today,
+    };
+  })();
+
+  const handleOpenCompleteModal = () => {
+    if (!projectId) {
+      alert("પ્રોજેક્ટ લોડ થઈ રહ્યો છે, કૃપા કરીને થોડી રાહ જુઓ.");
+      return;
+    }
+    setCompletionDate(lastPropertyDate);
+    setConfirmChecked(false);
+    setIsCompleteModalOpen(true);
+  };
+
+  const handleCompleteSurveySubmit = async (e) => {
+    e.preventDefault();
+
+    if (!completionDate) {
+      alert("કૃપા કરીને સર્વે પૂર્ણ તારીખ પસંદ કરો.");
+      return;
+    }
+
+    if (lastPropertyDate && completionDate < lastPropertyDate) {
+      alert(
+        `પૂર્ણ તારીખ છેલ્લી એન્ટ્રીની તારીખ (${formatDisplayDate(lastPropertyDate)}) થી ઓછી ન હોઈ શકે!`,
+      );
+      return;
+    }
+
+    if (!confirmChecked) {
+      alert("સબમિટ કરતા પહેલા કન્ફર્મ ચેકબોક્સ ટીક કરો.");
+      return;
+    }
+
+    const ok = window.confirm(
+      `શું તમે ખરેખર "${workSpot.gaam}" નો સર્વે (કુલ ${records?.length || 0} મિલકત, તા. ${formatDisplayDate(completionDate)}) પૂર્ણ તરીકે સબમિટ કરવા માંગો છો?`,
+    );
+    if (!ok) return;
+
+    setCompletingSurvey(true);
+    try {
+      const response = await fetch(
+        `${await apiPath()}/api/valuation/complete-survey/${projectId}`,
+        {
+          method: "PUT",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${localStorage.getItem("token")}`,
+          },
+          body: JSON.stringify({
+            startDate: firstPropertyDate,
+            completionDate,
+          }),
+        },
+      );
+
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result?.error || result?.message || "Update failed");
+      }
+
+      alert("સર્વે કામ પૂર્ણ તરીકે સફળતાપૂર્વક સબમિટ થઈ ગયું ✅");
+      setIsCompleteModalOpen(false);
+    } catch (err) {
+      console.error("Complete survey error:", err);
+      alert(`ભૂલ આવી: ${err.message}`);
+    } finally {
+      setCompletingSurvey(false);
+    }
+  };
+
   // --- Render (Omitted for brevity, as it's the same) ---
   return (
     <div className="form-container">
       {/* Added margin for sidebar */}
+
+      <div className="form-container" style={{ position: "relative" }}>
+        {/* Top-Right Corner Small Survey Complete Button (Sirf Add mode me) */}
+        {!isEditMode && (
+          <button
+            type="button"
+            onClick={handleOpenCompleteModal}
+            style={{
+              position: "fixed",
+              top: "12px",
+              right: "12px",
+              padding: "6px 12px",
+              fontSize: "12px",
+              fontWeight: "700",
+              background: "#16a34a",
+              color: "#ffffff",
+              borderRadius: "8px",
+              border: "none",
+              boxShadow: "0 2px 6px rgba(0,0,0,0.15)",
+              cursor: "pointer",
+              zIndex: 40,
+            }}
+          >
+            ✓ સર્વે પૂર્ણ
+          </button>
+        )}
+
+        {/* ...aapka baaki existing form JSX same rahega... */}
+
+        {/* Survey Completion Confirmation Modal */}
+        {isCompleteModalOpen && (
+          <div
+            style={{
+              position: "fixed",
+              inset: 0,
+              background: "rgba(0, 0, 0, 0.55)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              padding: "16px",
+              zIndex: 1000,
+            }}
+          >
+            <div
+              style={{
+                background: "#ffffff",
+                borderRadius: "12px",
+                width: "100%",
+                maxWidth: "430px",
+                padding: "20px",
+                boxShadow: "0 10px 30px rgba(0, 0, 0, 0.25)",
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  borderBottom: "1px solid #e5e7eb",
+                  paddingBottom: "10px",
+                  marginBottom: "14px",
+                }}
+              >
+                <h2
+                  style={{
+                    fontSize: "18px",
+                    fontWeight: "800",
+                    color: "#111827",
+                    margin: 0,
+                  }}
+                >
+                  સર્વે કામ પૂર્ણ સબમિટ કરો
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setIsCompleteModalOpen(false)}
+                  style={{
+                    background: "transparent",
+                    border: "none",
+                    fontSize: "20px",
+                    fontWeight: "700",
+                    cursor: "pointer",
+                    color: "#6b7280",
+                  }}
+                >
+                  ✕
+                </button>
+              </div>
+
+              {/* Spot & Summary Info */}
+              <div
+                style={{
+                  background: "#f8fafc",
+                  border: "1px solid #cbd5e1",
+                  borderRadius: "8px",
+                  padding: "12px",
+                  marginBottom: "14px",
+                  fontSize: "14px",
+                  lineHeight: "1.7",
+                }}
+              >
+                <div>
+                  <b>ગામ:</b> {workSpot.gaam || "—"}
+                </div>
+                <div>
+                  <b>તાલુકો:</b> {workSpot.taluka || "—"}
+                </div>
+                <div>
+                  <b>જિલ્લો:</b> {workSpot.district || "—"}
+                </div>
+                <div
+                  style={{
+                    marginTop: "6px",
+                    paddingTop: "6px",
+                    borderTop: "1px dashed #cbd5e1",
+                    color: "#1d4ed8",
+                    fontWeight: "700",
+                  }}
+                >
+                  કુલ સર્વે પૂર્ણ મિલકત: {records?.length || 0}
+                </div>
+                <div style={{ fontSize: "12.5px", color: "#475569" }}>
+                  સર્વે શરૂ તારીખ (પ્રથમ એન્ટ્રી):{" "}
+                  <b>{formatDisplayDate(firstPropertyDate)}</b>
+                </div>
+                <div style={{ fontSize: "12.5px", color: "#475569" }}>
+                  છેલ્લી મિલકત એન્ટ્રી તારીખ:{" "}
+                  <b>{formatDisplayDate(lastPropertyDate)}</b>
+                </div>
+              </div>
+
+              <form onSubmit={handleCompleteSurveySubmit}>
+                {/* Completion Date Input (Min locked to lastPropertyDate) */}
+                <div style={{ marginBottom: "14px" }}>
+                  <label
+                    htmlFor="surveyCompletionDate"
+                    style={{
+                      display: "block",
+                      fontSize: "13.5px",
+                      fontWeight: "700",
+                      color: "#1f2937",
+                      marginBottom: "6px",
+                    }}
+                  >
+                    સર્વે પૂર્ણ તારીખ *
+                  </label>
+                  <input
+                    id="surveyCompletionDate"
+                    type="date"
+                    value={completionDate}
+                    min={lastPropertyDate}
+                    onChange={(e) => setCompletionDate(e.target.value)}
+                    required
+                    style={{
+                      width: "100%",
+                      padding: "8px 10px",
+                      border: "1.5px solid #94a3b8",
+                      borderRadius: "8px",
+                      fontSize: "14px",
+                    }}
+                  />
+                  {/* <p
+                    style={{
+                      fontSize: "11.5px",
+                      color: "#dc2626",
+                      marginTop: "4px",
+                    }}
+                  >
+                    નોંધ: છેલ્લી એન્ટ્રીની તારીખ (
+                    {formatDisplayDate(lastPropertyDate)}) પહેલાંની તારીખ પસંદ
+                    નહીં થાય.
+                  </p> */}
+                </div>
+
+                {/* Confirmation Checkbox */}
+                <label
+                  style={{
+                    display: "flex",
+                    alignItems: "flex-start",
+                    gap: "8px",
+                    fontSize: "13px",
+                    color: "#111827",
+                    marginBottom: "16px",
+                    cursor: "pointer",
+                    userSelect: "none",
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={confirmChecked}
+                    onChange={(e) => setConfirmChecked(e.target.checked)}
+                    style={{ width: "16px", height: "16px", marginTop: "2px" }}
+                  />
+                  <span>
+                    હું ખાતરી આપું છું કે આ ગામની તમામ ({records?.length || 0})
+                    મિલકતોનો સર્વે પૂર્ણ થઈ ગયો છે.
+                  </span>
+                </label>
+
+                {/* Modal Buttons */}
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "flex-end",
+                    gap: "10px",
+                  }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setIsCompleteModalOpen(false)}
+                    disabled={completingSurvey}
+                    style={{
+                      padding: "8px 14px",
+                      borderRadius: "8px",
+                      border: "1px solid #cbd5e1",
+                      background: "#f1f5f9",
+                      color: "#334155",
+                      fontWeight: "600",
+                      cursor: "pointer",
+                    }}
+                  >
+                    રદ કરો
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={completingSurvey || !confirmChecked}
+                    style={{
+                      padding: "8px 16px",
+                      borderRadius: "8px",
+                      border: "none",
+                      background:
+                        completingSurvey || !confirmChecked
+                          ? "#86efac"
+                          : "#16a34a",
+                      color: "#ffffff",
+                      fontWeight: "700",
+                      cursor:
+                        completingSurvey || !confirmChecked
+                          ? "not-allowed"
+                          : "pointer",
+                    }}
+                  >
+                    {completingSurvey
+                      ? "સબમિટ થઈ રહ્યું છે..."
+                      : "કન્ફર્મ અને સબમિટ"}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+      </div>
 
       <h1 className="text-3xl font-bold text-center text-gray-800 mb-2">
         સર્વે ફોર્મ {isEditMode ? "(સંપાદિત કરો)" : "(નવી મિલકત)"}
@@ -826,98 +1617,10 @@ const SurvayForm = () => {
             )}
           </div>
 
-          {/* Field 5: માલિકનું નામ */}
-          <div className="form-field" style={{ position: "relative" }}>
-            <label htmlFor="ownerName" className="form-label">
-              5. માલિકનું નામ *
-            </label>
-
-            <input
-              type="text"
-              id="ownerName"
-              name="ownerName"
-              className="form-input"
-              placeholder="Name Fathername Surname"
-              value={formData.ownerName}
-              onChange={(e) => {
-                handleChange(e);
-                setShowSuggestions(true);
-              }}
-              onFocus={() => setShowSuggestions(true)}
-              onBlur={() => {
-                setTimeout(() => {
-                  setShowSuggestions(false);
-                }, 200);
-              }}
-              autoComplete="off"
-              required
-            />
-
-            <Suggestions
-              records={records}
-              searchText={formData.ownerName}
-              visible={showSuggestions}
-              onSelect={(name) => {
-                setFormData((prev) => ({
-                  ...prev,
-                  ownerName: name,
-                }));
-              }}
-              onAppend={(text) => {
-                setFormData((prev) => ({
-                  ...prev,
-                  ownerName: text,
-                }));
-              }}
-            />
-          </div>
-
-          <div className="form-field">
-            <label htmlFor="occName" className="form-label">
-              6. કબ્જેદારનું નામ
-            </label>
-            <input
-              type="text"
-              id="occName"
-              name="occName"
-              list="occNameList"
-              className="form-input"
-              placeholder="Name Fathername Surname"
-              value={formData.occName}
-              onChange={handleChange}
-              disabled={visibility?.showOccName ? false : true}
-            />
-
-            <datalist id="occNameList">
-              <option value={formData?.ownerName || ""} />
-            </datalist>
-          </div>
-
-          {/* Field 7: મોબાઈલ નંબર */}
-          {isMobile ? (
-            <div className="form-field">
-              <label htmlFor="mobileNumber" className="form-label">
-                7. મોબાઈલ નંબર (Whatsapp)
-              </label>
-              <input
-                type="number"
-                id="mobileNumber"
-                name="mobileNumber"
-                className="form-input"
-                placeholder="9876543210"
-                title="કૃપા કરીને 10 અંકનો મોબાઇલ નંબર દાખલ કરો"
-                value={Number(formData.mobileNumber || 0) || ""}
-                onChange={handleChange}
-                style={{ maxWidth: "130px" }}
-                maxLength="10"
-              />
-            </div>
-          ) : null}
-
-          {/* Field 8: મકાન category */}
+          {/* Field 5: મકાન category (હવે Owner Name પહેલાં) */}
           <div className="form-field">
             <label htmlFor="houseCategory" className="form-label">
-              8. મકાન category *
+              5. મકાન category *
             </label>
             <select
               id="houseCategory"
@@ -949,60 +1652,199 @@ const SurvayForm = () => {
 
               <option value="સરકારી સહાય આવાસ">8. સરકારી સહાય આવાસ</option>
 
+              <option value="લોકફાળાની જાહેર મિલ્કત">
+                9. લોકફાળાની જાહેર મિલ્કત
+              </option>
+
               <option
                 value="પ્લોટ સરકારી - કોમનપ્લોટ"
                 disabled={govPlot === false}
               >
-                9. પ્લોટ સરકારી - કોમનપ્લોટ
+                10. પ્લોટ સરકારી - કોમનપ્લોટ
               </option>
               <option
                 value="પ્લોટ (ફરતી દિવાલ) સરકારી"
                 disabled={govPlot === false}
               >
-                10. પ્લોટ (ફરતી દિવાલ) સરકારી
+                11. પ્લોટ (ફરતી દિવાલ) સરકારી
               </option>
-
-              {/* <option value="પ્લોટ ખાનગી - ખુલ્લી જગ્યા">
-                6. પ્લોટ ખાનગી - ખુલ્લી જગ્યા
-              </option>
-              <option value="પ્લોટ (ફરતી દિવાલ) ખાનગી">
-                7. પ્લોટ (ફરતી દિવાલ) ખાનગી
-              </option>
-              <option value="પ્લોટ સરકારી - કોમનપ્લોટ">
-                9. પ્લોટ સરકારી - કોમનપ્લોટ
-              </option>
-              <option value="પ્લોટ (ફરતી દિવાલ) સરકારી">
-                10. પ્લોટ (ફરતી દિવાલ) સરકારી
-              </option> */}
 
               <option value="કારખાના - ઇન્ડસ્ટ્રીજ઼">
-                11. કારખાના - ઇન્ડસ્ટ્રીજ઼
+                12. કારખાના - ઇન્ડસ્ટ્રીજ઼
               </option>
               <option value="ટ્રસ્ટ મિલ્કત / NGO">
-                12. ટ્રસ્ટ મિલ્કત / NGO
+                13. ટ્રસ્ટ મિલ્કત / NGO
               </option>
               <option value="મંડળી - સેવા સહકારી મંડળી">
-                13. મંડળી - સેવા સહકારી મંડળી
+                14. મંડળી - સેવા સહકારી મંડળી
               </option>
-              <option value="બેંક - સરકારી">14. બેંક - સરકારી</option>
+              <option value="બેંક - સરકારી">15. બેંક - સરકારી</option>
               <option value="બેંક - અર્ધ સરકારી બેંક">
-                15. બેંક - અર્ધ સરકારી બેંક
+                16. બેંક - અર્ધ સરકારી બેંક
               </option>
-              <option value="બેંક - પ્રાઇટ બેંક">16. બેંક - પ્રાઇટ બેંક</option>
-              <option value="કોમ્પપ્લેક્ષ">17. કોમ્પપ્લેક્ષ</option>
+              <option value="બેંક - પ્રાઇટ બેંક">17. બેંક - પ્રાઇટ બેંક</option>
+              <option value="કોમ્પપ્લેક્ષ">18. કોમ્પપ્લેક્ષ</option>
 
               <option value="હિરાના કારખાના નાના">
-                18. હિરાના કારખાના નાના
+                19. હિરાના કારખાના નાના
               </option>
               <option value="હિરાના કારખાના મોટા">
-                19. હિરાના કારખાના મોટા
+                20. હિરાના કારખાના મોટા
               </option>
-              <option value="મોબાઈલ ટાવર">20. મોબાઈલ ટાવર</option>
+              <option value="મોબાઈલ ટાવર">21. મોબાઈલ ટાવર</option>
               <option value="પેટ્રોલ પંપ, ગેસ પંપ">
-                21. પેટ્રોલ પંપ, ગેસ પંપ
+                22. પેટ્રોલ પંપ, ગેસ પંપ
               </option>
             </select>
           </div>
+
+          {/* Field 6: માલિકનું નામ (સરકારી મિલ્ક્ત સૂચનો પહેલાં + નોર્મલ Suggestions નીચે) */}
+          <div className="form-field" style={{ position: "relative" }}>
+            <label htmlFor="ownerName" className="form-label">
+              6. માલિકનું નામ *
+            </label>
+
+            <input
+              type="text"
+              id="ownerName"
+              name="ownerName"
+              className="form-input"
+              placeholder="Name Fathername Surname"
+              value={formData.ownerName}
+              onChange={(e) => {
+                handleChange(e);
+                setShowSuggestions(true);
+              }}
+              onFocus={() => setShowSuggestions(true)}
+              onBlur={() => {
+                setTimeout(() => {
+                  setShowSuggestions(false);
+                }, 200);
+              }}
+              autoComplete="off"
+              required
+            />
+
+            {/* Priority Suggestions: "સરકારી મિલ્ક્ત" અથવા "ધાર્મિક સ્થળ" માટે */}
+            {showSuggestions &&
+              categorySuggestionConfig &&
+              filteredCategorySuggestions.length > 0 && (
+                <div
+                  style={{
+                    border: "1px solid #93c5fd",
+                    borderRadius: "8px",
+                    background: "#ffffff",
+                    maxHeight: "220px",
+                    overflowY: "auto",
+                    marginTop: "6px",
+                    boxShadow: "0 4px 12px rgba(0, 0, 0, 0.12)",
+                    position: "relative",
+                    zIndex: 60,
+                  }}
+                >
+                  <div
+                    style={{
+                      padding: "6px 10px",
+                      fontSize: "12px",
+                      fontWeight: "700",
+                      background: "#eff6ff",
+                      color: "#1d4ed8",
+                      borderBottom: "1px solid #dbeafe",
+                      position: "sticky",
+                      top: 0,
+                    }}
+                  >
+                    {categorySuggestionConfig.title} (
+                    {filteredCategorySuggestions.length})
+                  </div>
+
+                  {filteredCategorySuggestions.map((item, idx) => (
+                    <div
+                      key={idx}
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        setFormData((prev) => ({
+                          ...prev,
+                          ownerName: item,
+                        }));
+                        setShowSuggestions(false);
+                      }}
+                      style={{
+                        padding: "8px 10px",
+                        cursor: "pointer",
+                        fontSize: "14px",
+                        borderBottom: "1px solid #f3f4f6",
+                      }}
+                      className="hover:bg-blue-50"
+                    >
+                      {idx + 1}. {item}
+                    </div>
+                  ))}
+                </div>
+              )}
+
+            {/* Normal Owner Suggestions (સરકારી સૂચનો પછી દેખાશે) */}
+            <Suggestions
+              records={records}
+              searchText={formData.ownerName}
+              visible={showSuggestions}
+              onSelect={(name) => {
+                setFormData((prev) => ({
+                  ...prev,
+                  ownerName: name,
+                }));
+              }}
+              onAppend={(text) => {
+                setFormData((prev) => ({
+                  ...prev,
+                  ownerName: text,
+                }));
+              }}
+            />
+          </div>
+
+          {/* Field 7: કબ્જેદારનું નામ */}
+          <div className="form-field">
+            <label htmlFor="occName" className="form-label">
+              7. કબ્જેદારનું નામ
+            </label>
+            <input
+              type="text"
+              id="occName"
+              name="occName"
+              list="occNameList"
+              className="form-input"
+              placeholder="Name Fathername Surname"
+              value={formData.occName}
+              onChange={handleChange}
+              disabled={visibility?.showOccName ? false : true}
+            />
+
+            <datalist id="occNameList">
+              <option value={formData?.ownerName || ""} />
+            </datalist>
+          </div>
+
+          {/* Field 8: મોબાઈલ નંબર */}
+          {isMobile ? (
+            <div className="form-field">
+              <label htmlFor="mobileNumber" className="form-label">
+                8. મોબાઈલ નંબર (Whatsapp)
+              </label>
+              <input
+                type="number"
+                id="mobileNumber"
+                name="mobileNumber"
+                className="form-input"
+                placeholder="9876543210"
+                title="કૃપા કરીને 10 અંકનો મોબાઇલ નંબર દાખલ કરો"
+                value={Number(formData.mobileNumber || 0) || ""}
+                onChange={handleChange}
+                style={{ maxWidth: "130px" }}
+                maxLength="10"
+              />
+            </div>
+          ) : null}
         </div>
 
         {/* Field 9: મિલ્ક્ત પર લખેલ નામ મકાન/દુકાન/ કારખાના/ કંપનીનું નામ */}
@@ -1107,6 +1949,7 @@ const SurvayForm = () => {
                         >
                           માળનો પ્રકાર *
                         </label>
+
                         <select
                           id={`floorTypeSelect-${floorIndex}`}
                           name="floorType"
@@ -1115,17 +1958,24 @@ const SurvayForm = () => {
                           onChange={(e) => handleFloorTypeChange(floorIndex, e)}
                           required
                         >
-                          <option value="" selected disabled>
+                          <option value="" disabled>
                             માળ પસંદ કરો
                           </option>
-                          <option value="ગ્રાઉન્ડ ફ્લોર">
-                            0 ગ્રાઉન્ડ ફ્લોર
-                          </option>
-                          <option value="પ્રથમ માળ">1. પ્રથમ માળ</option>
-                          <option value="બીજો માળ">2. બીજો માળ</option>
-                          <option value="ત્રીજો માળ">3. ત્રીજો માળ</option>
-                          <option value="ચોથો માળ">4. ચોથો માળ</option>
-                          <option value="પાંચમો માળ">5. પાંચમો માળ</option>
+                          {FLOOR_OPTIONS.map((opt) => {
+                            const isAlreadySelected = floors.some(
+                              (f, i) =>
+                                i !== floorIndex && f.floorType === opt.value,
+                            );
+                            return (
+                              <option
+                                key={opt.value}
+                                value={opt.value}
+                                disabled={isAlreadySelected}
+                              >
+                                {opt.label}
+                              </option>
+                            );
+                          })}
                         </select>
                       </div>
                     </div>
@@ -1189,11 +2039,15 @@ const SurvayForm = () => {
                               }
                               required
                             >
-                              <option value="" selected disabled>
+                              <option value="" disabled>
                                 Select
                               </option>
                               <option value="પાકા">પાકા</option>
                               <option value="કાચા">કાચા</option>
+                              {isFactoryCategory &&
+                                floor.floorType === "ગ્રાઉન્ડ ફ્લોર" && (
+                                  <option value="પ્લોટ">પ્લોટ</option>
+                                )}
                             </select>
                           </div>
 
@@ -1229,7 +2083,9 @@ const SurvayForm = () => {
                                 }
                                 maxLength="3"
                                 style={{ maxWidth: "45px" }}
-                                disabled={room.type === "કાચા"}
+                                disabled={
+                                  room.type === "કાચા" || room.type === "પ્લોટ"
+                                }
                               />
                             </div>
 
@@ -1257,6 +2113,7 @@ const SurvayForm = () => {
                                 }
                                 maxLength="3"
                                 style={{ maxWidth: "45px" }}
+                                disabled={room.type === "પ્લોટ"}
                               />
                             </div>
 
@@ -1284,6 +2141,7 @@ const SurvayForm = () => {
                                 }
                                 maxLength="3"
                                 style={{ maxWidth: "45px" }}
+                                disabled={room.type === "પ્લોટ"}
                               />
                             </div>
 
@@ -1311,6 +2169,7 @@ const SurvayForm = () => {
                                 }
                                 maxLength="3"
                                 style={{ maxWidth: "45px" }}
+                                disabled={room.type === "પ્લોટ"}
                               />
                             </div>
                           </div>
@@ -1321,7 +2180,9 @@ const SurvayForm = () => {
                               htmlFor={`roomType-${floorIndex}-${roomIndex}`}
                               className="form-label"
                             >
-                              રૂમ હોલ દુકાન ગોડાઉન
+                              {room.type === "પ્લોટ"
+                                ? "પ્લોટનો પ્રકાર"
+                                : "રૂમ હોલ દુકાન ગોડાઉન"}
                             </label>
                             <select
                               id={`roomType-${floorIndex}-${roomIndex}`}
@@ -1337,63 +2198,66 @@ const SurvayForm = () => {
                               }
                               required
                             >
-                              <option value="" selected disabled>
+                              <option value="" disabled>
                                 Select
                               </option>
-                              <option value="રૂમ">રૂમ (Room)</option>
 
-                              <option value="હોલ નાનો">હોલ નાનો</option>
-                              <option
-                                value="હોલ મોટો"
-                                disabled={room.type === "કાચા"}
-                              >
-                                હોલ મોટો
-                              </option>
-                              {/* <option value="હોલ">હોલ (Hall)</option> */}
-
-                              <option value="દુકાન નાની">દુકાન નાની</option>
-                              <option
-                                value="દુકાન મોટી"
-                                disabled={room.type === "કાચા"}
-                              >
-                                દુકાન મોટી
-                              </option>
-                              {/* <option value="દુકાન">દુકાન (Shop)</option> */}
-
-                              <option value="ગોડાઉન નાનું">
-                                ગોડાઉન નાનું{" "}
-                              </option>
-                              <option
-                                value="ગોડાઉન મોટું"
-                                disabled={room.type === "કાચા"}
-                              >
-                                ગોડાઉન મોટું
-                              </option>
-                              {/* <option value="ગોડાઉન">ગોડાઉન (Godown)</option> */}
-
-                              <option value="ઢાળિયું">ઢાળિયું</option>
-                              <option value="કેબિન">કેબિન</option>
-                              <option value="પાળું">પાળું</option>
-
-                              <option value="શેડ નાના પતરાવાળા">
-                                શેડ નાના પતરાવાળા
-                              </option>
-                              <option
-                                value="શેડ મોટા પતરાવાળા"
-                                disabled={room.type === "કાચા"}
-                              >
-                                શેડ મોટા પતરાવાળા
-                              </option>
-                              <option value="ફરતી દિવાલ">ફરતી દિવાલ</option>
-
-                              <option value="મંદીર નાનું">મંદીર નાનું</option>
-                              <option value="મઢુલી">મઢુલી</option>
-                              <option value="ઓટો">ઓટો</option>
-                              <option value="છાપરૂ નાનું">છાપરૂ નાનું</option>
-
-                              <option value="other">Other - અન્ય</option>
-
-                              {/* <option value="પ્લોટ">પ્લોટ</option> */}
+                              {room.type === "પ્લોટ" ? (
+                                FACTORY_PLOT_SUBTYPES.map((subType) => (
+                                  <option key={subType} value={subType}>
+                                    {subType}
+                                  </option>
+                                ))
+                              ) : (
+                                <>
+                                  <option value="રૂમ">રૂમ (Room)</option>
+                                  <option value="હોલ નાનો">હોલ નાનો</option>
+                                  <option
+                                    value="હોલ મોટો"
+                                    disabled={room.type === "કાચા"}
+                                  >
+                                    હોલ મોટો
+                                  </option>
+                                  <option value="દુકાન નાની">દુકાન નાની</option>
+                                  <option
+                                    value="દુકાન મોટી"
+                                    disabled={room.type === "કાચા"}
+                                  >
+                                    દુકાન મોટી
+                                  </option>
+                                  <option value="ગોડાઉન નાનું">
+                                    ગોડાઉન નાનું
+                                  </option>
+                                  <option
+                                    value="ગોડાઉન મોટું"
+                                    disabled={room.type === "કાચા"}
+                                  >
+                                    ગોડાઉન મોટું
+                                  </option>
+                                  <option value="ઢાળિયું">ઢાળિયું</option>
+                                  <option value="કેબિન">કેબિન</option>
+                                  <option value="પાળું">પાળું</option>
+                                  <option value="શેડ નાના પતરાવાળા">
+                                    શેડ નાના પતરાવાળા
+                                  </option>
+                                  <option
+                                    value="શેડ મોટા પતરાવાળા"
+                                    disabled={room.type === "કાચા"}
+                                  >
+                                    શેડ મોટા પતરાવાળા
+                                  </option>
+                                  <option value="ફરતી દિવાલ">ફરતી દિવાલ</option>
+                                  <option value="મંદીર નાનું">
+                                    મંદીર નાનું
+                                  </option>
+                                  <option value="મઢુલી">મઢુલી</option>
+                                  <option value="ઓટો">ઓટો</option>
+                                  <option value="છાપરૂ નાનું">
+                                    છાપરૂ નાનું
+                                  </option>
+                                  <option value="other">Other - અન્ય</option>
+                                </>
+                              )}
                             </select>
                           </div>
 
@@ -1455,7 +2319,8 @@ const SurvayForm = () => {
             <button
               type="button"
               onClick={addFloor}
-              className="add-floor-button"
+              disabled={allFloorsAdded}
+              className="add-floor-button disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <svg
                 xmlns="http://www.w3.org/2000/svg"
@@ -1478,6 +2343,39 @@ const SurvayForm = () => {
 
         <br />
         <br />
+
+        {/* Live Property Description Preview */}
+        <div
+          style={{
+            marginTop: "20px",
+            marginBottom: "30px",
+            padding: "14px 16px",
+            borderRadius: "10px",
+            border: "1.5px solid #2563eb",
+            background: "#eff6ff",
+          }}
+        >
+          <div
+            style={{
+              fontSize: "13px",
+              fontWeight: "700",
+              color: "#1e40af",
+              marginBottom: "6px",
+            }}
+          >
+            મિલકતનું વર્ણન (Live Preview):
+          </div>
+          <div
+            style={{
+              fontSize: "15px",
+              fontWeight: "600",
+              color: livePropertyDescription ? "#111827" : "#6b7280",
+              lineHeight: "1.5",
+            }}
+          >
+            {livePropertyDescription || "હજુ કોઈ વર્ણન પસંદ થયું નથી..."}
+          </div>
+        </div>
 
         <hr />
         <br />
