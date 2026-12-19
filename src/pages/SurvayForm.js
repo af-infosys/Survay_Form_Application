@@ -30,6 +30,12 @@ const toYyyyMmDd = (val) => {
   return `${yyyy}-${mm}-${dd}`;
 };
 
+const AUTO_SYNC_NAME_CATEGORIES = [
+  "ધાર્મિક સ્થળ",
+  "સરકારી મિલ્ક્ત",
+  "લોકફાળાની જાહેર મિલ્કત",
+];
+
 const formatDisplayDate = (yyyyMmDd) => {
   if (!yyyyMmDd || !/^\d{4}-\d{2}-\d{2}$/.test(yyyyMmDd)) return "—";
   const [yyyy, mm, dd] = yyyyMmDd.split("-");
@@ -529,11 +535,10 @@ const SurvayForm = () => {
     const { name, value, checked } = e.target;
     const englishValue = convertGujaratiToEnglishDigits(value);
 
-    // Handle Plot Become Empty Slots
+    // handleChange માં houseCategory બ્લોકની અંદર:
     if (name === "houseCategory") {
       if (value.includes("પ્લોટ")) setFloors([]);
 
-      // Agar Factory ke alawa koi aur category select ho, toh room me "પ્લોટ" reset kar do
       if (!FACTORY_CATEGORY_VALUES.includes(value)) {
         setFloors((prevFloors) =>
           prevFloors.map((floor) => ({
@@ -553,7 +558,15 @@ const SurvayForm = () => {
           propertyNameOnRecord: "સરકારી સહાય આવાસ",
           [name]: value,
         }));
+        return;
+      }
 
+      if (AUTO_SYNC_NAME_CATEGORIES.includes(value)) {
+        setFormData((prevData) => ({
+          ...prevData,
+          [name]: value,
+          propertyNameOnRecord: prevData.ownerName || "",
+        }));
         return;
       }
     }
@@ -624,6 +637,10 @@ const SurvayForm = () => {
     setFormData((prevData) => ({
       ...prevData,
       [name]: englishValue,
+      ...(name === "ownerName" &&
+      AUTO_SYNC_NAME_CATEGORIES.includes(prevData.houseCategory)
+        ? { propertyNameOnRecord: englishValue }
+        : {}),
     }));
   };
 
@@ -1126,13 +1143,19 @@ const SurvayForm = () => {
     floors,
   });
 
-  const livePropertyDescription = [
-    basePropertyDescription,
-    (formData.propertyNameOnRecord || "").trim(),
-  ]
+  const isAutoSyncNameCategory = AUTO_SYNC_NAME_CATEGORIES.includes(
+    formData.houseCategory,
+  );
+
+  const propNameTrimmed = (formData.propertyNameOnRecord || "").trim();
+
+  const livePropertyDescription = (
+    isAutoSyncNameCategory
+      ? [propNameTrimmed, basePropertyDescription]
+      : [basePropertyDescription, propNameTrimmed]
+  )
     .filter(Boolean)
     .join(", ");
-
   const allFloorsAdded = FLOOR_OPTIONS.every((opt) =>
     floors.some((f) => f.floorType === opt.value),
   );
@@ -1758,6 +1781,7 @@ const SurvayForm = () => {
                     {filteredCategorySuggestions.length})
                   </div>
 
+                  {/* Priority Suggestions item click */}
                   {filteredCategorySuggestions.map((item, idx) => (
                     <div
                       key={idx}
@@ -1766,6 +1790,11 @@ const SurvayForm = () => {
                         setFormData((prev) => ({
                           ...prev,
                           ownerName: item,
+                          ...(AUTO_SYNC_NAME_CATEGORIES.includes(
+                            prev.houseCategory,
+                          )
+                            ? { propertyNameOnRecord: item }
+                            : {}),
                         }));
                         setShowSuggestions(false);
                       }}
@@ -1783,7 +1812,7 @@ const SurvayForm = () => {
                 </div>
               )}
 
-            {/* Normal Owner Suggestions (સરકારી સૂચનો પછી દેખાશે) */}
+            {/* Normal Owner Suggestions */}
             <Suggestions
               records={records}
               searchText={formData.ownerName}
@@ -1792,12 +1821,18 @@ const SurvayForm = () => {
                 setFormData((prev) => ({
                   ...prev,
                   ownerName: name,
+                  ...(AUTO_SYNC_NAME_CATEGORIES.includes(prev.houseCategory)
+                    ? { propertyNameOnRecord: name }
+                    : {}),
                 }));
               }}
               onAppend={(text) => {
                 setFormData((prev) => ({
                   ...prev,
                   ownerName: text,
+                  ...(AUTO_SYNC_NAME_CATEGORIES.includes(prev.houseCategory)
+                    ? { propertyNameOnRecord: text }
+                    : {}),
                 }));
               }}
             />

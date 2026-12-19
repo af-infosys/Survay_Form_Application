@@ -5,7 +5,29 @@ import { useNavigate } from "react-router-dom";
 import WorkSpot from "../components/WorkSpot";
 import "./SurvayReport.scss"; // CSS ને હવે ઇનલાઇન કરવામાં આવ્યું છે
 import DelayedImage from "../components/DelayedImage";
-import { ReceiptRussianRuble, Search } from "lucide-react";
+import { Search } from "lucide-react";
+
+const PRIORITY_NAME_CATEGORIES = [
+  "ધાર્મિક સ્થળ",
+  "સરકારી મિલ્ક્ત",
+  "લોકફાળાની જાહેર મિલ્કત",
+];
+
+const formatMilkatVarnan = (record) => {
+  const category = String(record?.[8] || "").trim();
+  const propName = String(record?.[7] || "").trim();
+  const baseDesc = String(record?.[16] || "").trim();
+  const plotPrefix = category.includes("પ્લોટ") ? category : "";
+
+  const mainDesc = [plotPrefix, baseDesc].filter(Boolean).join(" ").trim();
+
+  // જો આ 3 કેટેગરી હોય તો record[7] (9th field) પહેલાં, નહીંતર છેલ્લે
+  if (PRIORITY_NAME_CATEGORIES.includes(category)) {
+    return [propName, mainDesc].filter(Boolean).join(", ");
+  }
+
+  return [mainDesc, propName].filter(Boolean).join(", ");
+};
 
 const SurvayReport = () => {
   const tableRef = useRef(null);
@@ -106,6 +128,7 @@ const SurvayReport = () => {
     "પ્રાઈવેટ - સંસ્થાઓ",
     "પ્લોટ ખાનગી - ખુલ્લી જગ્યા",
     "પ્લોટ સરકારી - કોમનપ્લોટ",
+    "લોકફાળાની જાહેર મિલ્કત",
     "કારખાના - ઇન્ડસ્ટ્રીજ઼",
     "ટ્રસ્ટ મિલ્કત / NGO",
     "મંડળી - સેવા સહકારી મંડળી",
@@ -749,8 +772,7 @@ const SurvayReport = () => {
                     className="whitespace-normal text-sm text-gray-500"
                     style={{ padding: "2px 3px" }}
                   >
-                    {record[8]?.includes("પ્લોટ") ? record[8] : ""} {record[16]}{" "}
-                    {record[7] ? `, ${record[7]}` : ""}
+                    {formatMilkatVarnan(record)}
                   </td>
 
                   {isMobile ? (
